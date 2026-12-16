@@ -21,6 +21,11 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - name: Check continuous reasoning slider state
+        run: |
+          swiftc App/ReasoningSlider.swift Tests/SliderChecks.swift -o "$RUNNER_TEMP/slider-checks"
+          "$RUNNER_TEMP/slider-checks"
+          swiftc -frontend -parse App/*.swift
       - name: Test provider requests and responses without credentials
         run: |
           swiftc App/BetaAPI.swift Tests/main.swift -o "$RUNNER_TEMP/fixtures"
