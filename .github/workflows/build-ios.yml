@@ -1,0 +1,40 @@
+name: Check Xiguang Beta
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode and iOS SDK
+        run: |
+          if [ -d /Applications/Xcode_26.3.app/Contents/Developer ]; then
+            sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+          fi
+          xcodebuild -version
+          major=$(xcodebuild -version | head -1 | awk '{print $2}' | cut -d. -f1)
+          test "$major" -ge 26
+          xcrun --sdk iphoneos --show-sdk-version
+      - name: Check offline provider fixtures
+        run: |
+          xcrun swiftc App/BetaAPI.swift Tests/main.swift -o "$RUNNER_TEMP/fixtures"
+          "$RUNNER_TEMP/fixtures"
+      - name: Build and check unsigned device IPA
+        run: bash scripts/build-unsigned-ipa.sh
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Xiguang-Beta-unsigned
+          path: dist/DeepSeekAPI-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+

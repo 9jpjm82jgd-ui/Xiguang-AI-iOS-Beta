@@ -1,0 +1,281 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+
+	};
+	objectVersion = 56;
+	objects = {
+        000000000000000000000021 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BetaAPI.swift; sourceTree = "<group>"; };
+        000000000000000000000022 = { isa = PBXBuildFile; fileRef = 000000000000000000000021; };
+		000000000000000000000001 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "ChatComponents.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000002 = {
+			isa = "PBXBuildFile";
+			fileRef = "000000000000000000000001";
+		};
+		000000000000000000000003 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "ChatStore.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000004 = {
+			isa = "PBXBuildFile";
+			fileRef = "000000000000000000000003";
+		};
+		000000000000000000000005 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "DeepSeekAPI.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000006 = {
+			isa = "PBXBuildFile";
+			fileRef = "000000000000000000000005";
+		};
+		000000000000000000000007 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "sourcecode.swift";
+			path = "DeepSeekApp.swift";
+			sourceTree = "<group>";
+		};
+		000000000000000000000008 = {
+			isa = "PBXBuildFile";
+			fileRef = "000000000000000000000007";
+		};
+		000000000000000000000009 = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "folder.assetcatalog";
+			path = "Assets.xcassets";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000A = {
+			isa = "PBXFileReference";
+			lastKnownFileType = "text.plist.xml";
+			path = "Info.plist";
+			sourceTree = "<group>";
+		};
+		00000000000000000000000B = {
+			isa = "PBXFileReference";
+			explicitFileType = "wrapper.application";
+			path = "DeepSeekAPI.app";
+			sourceTree = "BUILT_PRODUCTS_DIR";
+		};
+		00000000000000000000000C = {
+			isa = "PBXGroup";
+			path = "App";
+			sourceTree = "<group>";
+			children = (
+				"000000000000000000000001",
+				"000000000000000000000003",
+				"000000000000000000000005", "000000000000000000000021",
+				"000000000000000000000007",
+				"000000000000000000000009",
+				"00000000000000000000000A",
+			);
+		};
+		00000000000000000000000D = {
+			isa = "PBXGroup";
+			name = "Products";
+			sourceTree = "<group>";
+			children = (
+				"00000000000000000000000B",
+			);
+		};
+		00000000000000000000000E = {
+			isa = "PBXGroup";
+			sourceTree = "<group>";
+			children = (
+				"00000000000000000000000C",
+				"00000000000000000000000D",
+			);
+		};
+		00000000000000000000000F = {
+			isa = "PBXSourcesBuildPhase";
+			files = (
+				"000000000000000000000002",
+				"000000000000000000000004",
+				"000000000000000000000006", "000000000000000000000022",
+				"000000000000000000000008",
+			);
+			buildActionMask = 2147483647;
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000010 = {
+			isa = "PBXFrameworksBuildPhase";
+			files = (
+				"00000000000000000000001D",
+			);
+			buildActionMask = 2147483647;
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000011 = {
+			isa = "PBXBuildFile";
+			fileRef = "000000000000000000000009";
+		};
+		000000000000000000000012 = {
+			isa = "PBXResourcesBuildPhase";
+			files = (
+				"000000000000000000000011",
+			);
+			buildActionMask = 2147483647;
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		000000000000000000000013 = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				CURRENT_PROJECT_VERSION = 3;
+				GENERATE_INFOPLIST_FILE = "NO";
+				INFOPLIST_FILE = "App/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "2.0.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xiamumu.xiguang.beta";
+				PRODUCT_NAME = "DeepSeekAPI";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+			};
+		};
+		000000000000000000000014 = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "AppIcon";
+				CURRENT_PROJECT_VERSION = 3;
+				GENERATE_INFOPLIST_FILE = "NO";
+				INFOPLIST_FILE = "App/Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = "2.0.0";
+				PRODUCT_BUNDLE_IDENTIFIER = "com.xiamumu.xiguang.beta";
+				PRODUCT_NAME = "DeepSeekAPI";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = "NO";
+				SWIFT_VERSION = "5.0";
+				TARGETED_DEVICE_FAMILY = "1";
+			};
+		};
+		000000000000000000000015 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				"000000000000000000000013",
+				"000000000000000000000014",
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		000000000000000000000016 = {
+			isa = "XCBuildConfiguration";
+			name = "Debug";
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SWIFT_STRICT_CONCURRENCY = "minimal";
+				ENABLE_TESTABILITY = "YES";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+		};
+		000000000000000000000017 = {
+			isa = "XCBuildConfiguration";
+			name = "Release";
+			buildSettings = {
+				CLANG_ENABLE_MODULES = "YES";
+				SDKROOT = "iphoneos";
+				IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+				SWIFT_STRICT_CONCURRENCY = "minimal";
+				SWIFT_COMPILATION_MODE = "wholemodule";
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+		};
+		000000000000000000000018 = {
+			isa = "XCConfigurationList";
+			buildConfigurations = (
+				"000000000000000000000016",
+				"000000000000000000000017",
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = "Release";
+		};
+		000000000000000000000019 = {
+			isa = "PBXNativeTarget";
+			buildConfigurationList = "000000000000000000000015";
+			buildPhases = (
+				"00000000000000000000000F",
+				"000000000000000000000010",
+				"000000000000000000000012",
+			);
+			buildRules = (
+
+			);
+			dependencies = (
+
+			);
+			name = "DeepSeekAPI";
+			packageProductDependencies = (
+				"00000000000000000000001C",
+			);
+			productName = "DeepSeekAPI";
+			productReference = "00000000000000000000000B";
+			productType = "com.apple.product-type.application";
+		};
+		00000000000000000000001A = {
+			isa = "PBXProject";
+			attributes = {
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = "000000000000000000000018";
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh_CN";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh_CN",
+				"en",
+				"Base",
+			);
+			mainGroup = "00000000000000000000000E";
+			packageReferences = (
+				"00000000000000000000001B",
+			);
+			productRefGroup = "00000000000000000000000D";
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				"000000000000000000000019",
+			);
+		};
+		00000000000000000000001B = {
+			isa = "XCRemoteSwiftPackageReference";
+			repositoryURL = "https://github.com/ChrisGVE/MarkdownExtendedView.git";
+			requirement = {
+				kind = exactVersion;
+				version = "1.2.4";
+			};
+		};
+		00000000000000000000001C = {
+			isa = "XCSwiftPackageProductDependency";
+			package = "00000000000000000000001B";
+			productName = "MarkdownExtendedView";
+		};
+		00000000000000000000001D = {
+			isa = "PBXBuildFile";
+			productRef = "00000000000000000000001C";
+		};
+	};
+	rootObject = "00000000000000000000001A";
+}
