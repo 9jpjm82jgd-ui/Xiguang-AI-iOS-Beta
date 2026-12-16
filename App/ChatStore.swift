@@ -361,25 +361,37 @@ final class ChatStore: ObservableObject {
         historyQueue.sync {}
     }
 
-    func addFile(url: URL, mime: String, isPhoto: Bool, rich: Bool) async {
-        guard !working, !key.isEmpty, attachments.count < 10 else { return }
+    @Published private(set) var uploadingName: String?
+
+    func addFile(_ document: ImportedDocument, rich: Bool) async {
+        guard !key.isEmpty else { error = "请先配置 API Key。"; return }
+        guard !working else { error = "请等待当前操作完成后重新添加文件。"; return }
+        guard attachments.count < 10 else { error = "每条消息最多添加 10 个附件。"; return }
+        let target = draftKey
+        let uploadKey = key
         working = true
-        let target = draftID
-        let scoped = url.startAccessingSecurityScopedResource()
-        defer {
-            working = false
-            if scoped { url.stopAccessingSecurityScopedResource() }
-        }
+        uploadingName = document.name
+        defer { working = false; uploadingName = nil }
         do {
-            let limit = 32 * 1024 * 1024
-            let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-            guard size <= limit else { throw DeepSeekAPI.Failure(message: "此版本单个附件上限为 32 MiB。") }
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            guard data.count <= limit else { throw DeepSeekAPI.Failure(message: "此版本单个附件上限为 32 MiB。") }
-            let item = try await DeepSeekAPI(key: key).upload(name: url.lastPathComponent, mime: mime,
-                                                            data: data, photo: isPhoto, rich: rich)
-            if target == draftID { attachments.append(item) }
-        } catch { self.error = error.localizedDescription }
+            let item = try await document.send(to: DeepSeekAPI(key: uploadKey), rich: rich)
+            guard key == uploadKey else { error = "密钥已变化，请重新添加文件。"; return }
+            if target == draftKey {
+                attachments.append(item)
+            } else {
+                guard chats.contains(where: { $0.id.uuidString == target }) || target == "new" else {
+                    error = "原对话已删除，附件未添加。"
+                    return
+                }
+                let previous = drafts[target]
+                var items = previous?.attachments ?? []
+                guard items.count < 10 else { error = "原草稿附件已满。"; return }
+                items.append(item)
+                drafts[target] = ComposerDraft(text: previous?.text ?? "", attachments: items)
+                draftsDirty = true
+                persistDrafts()
+                error = "文件已添加到原对话草稿。"
+            }
+        } catch { self.error = "\(document.name) · \(error.localizedDescription)" }
     }
 
     func addPhoto(_ data: Data, destination: UUID) async {

@@ -111,20 +111,9 @@ struct ChatView: View {
                 Text(keyError ?? "")
             }
         }
-        .fileImporter(isPresented: $picker, allowedContentTypes: [.item]) { result in
-            switch result {
-            case let .success(url):
-                let ext = url.pathExtension.lowercased()
-                if ["zip", "rar", "7z", "tar", "gz"].contains(ext) {
-                    store.error = "请先解压缩，再添加要发送的文件。"
-                    return
-                }
-                let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
-                let image = ["jpg", "jpeg", "png", "webp", "gif"].contains(ext)
-                Task { await store.addFile(url: url, mime: mime, isPhoto: image, rich: richLayout) }
-            case let .failure(error): store.error = error.localizedDescription
-            }
-        }
+        .modifier(AttachmentImport(presented: $picker, onError: { store.error = $0 }) { document in
+            Task { await store.addFile(document, rich: richLayout) }
+        })
         .photosPicker(isPresented: $photoPicker, selection: $photo, matching: .images)
         .onChange(of: photo) { _, item in
             guard let item else { return }
@@ -338,6 +327,9 @@ struct ChatView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 11) {
+            if let name = store.uploadingName {
+                Text("正在读取并上传 · " + name).lineLimit(1).font(.footnote).foregroundStyle(.secondary)
+            }
             attachmentStrip
             ZStack(alignment: .topLeading) {
                 TextField("", text: $store.draft,

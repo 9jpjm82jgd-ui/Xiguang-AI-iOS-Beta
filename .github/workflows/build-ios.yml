@@ -21,6 +21,10 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - name: Check imported file lifetime and byte limits
+        run: |
+          swiftc App/AttachmentImport.swift Tests/ImportChecks.swift -o "$RUNNER_TEMP/import-checks"
+          "$RUNNER_TEMP/import-checks"
       - name: Check continuous reasoning slider state
         run: |
           swiftc App/ReasoningSlider.swift Tests/SliderChecks.swift -o "$RUNNER_TEMP/slider-checks"
