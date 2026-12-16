@@ -1,7 +1,14 @@
 name: Check Xiguang Beta
+run-name: iOS build · retry ${{ inputs.queue_retry || '0' }}
 
 on:
   workflow_dispatch:
+    inputs:
+      queue_retry:
+        description: Queue retry count (leave at 0 for a new build)
+        type: choice
+        options: ['0', '1', '2', '3']
+        default: '0'
   push:
     branches: [main]
 

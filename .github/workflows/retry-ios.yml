@@ -1,0 +1,35 @@
+name: Retry unassigned iOS builds
+on:
+  workflow_run:
+    workflows: ["Check Xiguang Beta"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ios-queue-retry
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts
+      - run: python3 scripts/retry-ios.py --test
+      - name: Retry only the latest unassigned Mac build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAUSED: ${{ vars.PAUSE_IOS_RETRIES }}
+        run: python3 scripts/retry-ios.py
