@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 for p in LabProvider.allCases {
     let messages = [["role":"user","content":"test"]]
@@ -10,7 +13,20 @@ for p in LabProvider.allCases {
         precondition(req.url?.host == p.host && req.url?.scheme == "https")
         let body = String(decoding:req.httpBody!,as:UTF8.self)
         precondition(!body.contains("fixture-key"))
-        if !level.isEmpty { precondition(body.lowercased().contains("\"\(level)\"")) }
+        let json = try JSONSerialization.jsonObject(with:req.httpBody!) as! LabProvider.Object
+        let selected: String?
+        switch p {
+        case .openAI: selected = (json["reasoning"] as? [String:String])?["effort"]
+        case .claude: selected = (json["output_config"] as? [String:String])?["effort"]
+        case .gemini:
+            let config = json["generationConfig"] as? LabProvider.Object
+            selected = (config?["thinkingConfig"] as? [String:String])?["thinkingLevel"]?.lowercased()
+        case .kimi: selected = (json["thinking"] as? [String:String])?["type"]
+        default: selected = json["reasoning_effort"] as? String
+        }
+        precondition(selected == (level.isEmpty ? nil : level))
+        let auth = p == .claude ? "x-api-key" : (p == .gemini ? "x-goog-api-key" : "Authorization")
+        precondition(req.value(forHTTPHeaderField:auth) == (auth == "Authorization" ? "Bearer fixture-key" : "fixture-key"))
     }
     precondition((try? make("unlisted")) == nil && p.levels("unknown").isEmpty)
     let sample: String

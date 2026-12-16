@@ -9,7 +9,18 @@ permissions:
   contents: read
 
 jobs:
+  fixtures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test provider requests and responses without credentials
+        run: |
+          swiftc App/BetaAPI.swift Tests/main.swift -o "$RUNNER_TEMP/fixtures"
+          "$RUNNER_TEMP/fixtures"
+          swiftc -frontend -parse App/*.swift
   build:
+    needs: fixtures
     runs-on: macos-26
     timeout-minutes: 25
     steps:

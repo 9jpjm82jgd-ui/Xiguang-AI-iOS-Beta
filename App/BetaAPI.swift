@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 enum LabProvider: String, CaseIterable {
     case openAI = "OpenAI"
