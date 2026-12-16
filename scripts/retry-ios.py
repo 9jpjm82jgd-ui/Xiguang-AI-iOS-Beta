@@ -41,26 +41,49 @@ def api(path, payload=None):
         return json.loads(response.read() or b"{}")
 
 
+WORKFLOW = "/actions/workflows/build-ios.yml"
+
+
+def latest_build():
+    runs = api(WORKFLOW + "/runs?branch=main&per_page=30")["workflow_runs"]
+    if not runs or any(r["status"] != "completed" for r in runs):
+        return None
+    return runs[0]
+
+
 def main():
-    with open(os.environ["GITHUB_EVENT_PATH"]) as stream:
-        event = json.load(stream)["workflow_run"]
-    base = "/actions/runs/" + str(event["id"])
-    run = api(base)
-    if run["run_attempt"] != event["run_attempt"]:
-        return
-    jobs = api(base + "/attempts/" + str(run["run_attempt"]) + "/jobs")["jobs"]
-    workflow = "/actions/workflows/build-ios.yml"
-    latest = api(workflow + "/runs?branch=main&per_page=1")["workflow_runs"][0]["id"]
-    head = api("/branches/main")["commit"]["sha"]
-    count = next_retry(run, jobs, head, latest)
-    if count is None:
-        print("No eligible macOS queue timeout or retry limit reached.")
-        return
     if os.environ.get("PAUSED", "").lower() == "true":
         print("Retries paused.")
         return
+    run = latest_build()
+    if not run or run["conclusion"] != "failure":
+        print("No failed build ready to retry.")
+        return
+    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
+        with open(os.environ["GITHUB_EVENT_PATH"]) as stream:
+            event = json.load(stream)["workflow_run"]
+        if (event["id"], event["run_attempt"]) != (run["id"], run["run_attempt"]):
+            print("Ignoring an older completion event.")
+            return
+    if run["head_repository"]["full_name"] != os.environ["GITHUB_REPOSITORY"]:
+        return
+    base = "/actions/runs/" + str(run["id"])
+    jobs = api(base + "/attempts/" + str(run["run_attempt"]) + "/jobs")["jobs"]
+    head = api("/branches/main")["commit"]["sha"]
+    count = next_retry(run, jobs, head, run["id"])
+    if count is None:
+        print("Not a queue timeout, superseded revision or retry limit reached.")
+        return
+    # Another build or a manual re-run may have started during the API calls.
+    current = latest_build()
+    if (not current or current["id"] != run["id"]
+            or current["run_attempt"] != run["run_attempt"]
+            or current["conclusion"] != "failure"
+            or api("/branches/main")["commit"]["sha"] != head):
+        print("Build changed during check. Skipping.")
+        return
     print("Retry", count, "of", LIMIT, "for", run["html_url"])
-    api(workflow + "/dispatches", {"ref": "main", "inputs": {"queue_retry": str(count)}})
+    api(WORKFLOW + "/dispatches", {"ref": "main", "inputs": {"queue_retry": str(count)}})
 
 
 def test():
@@ -80,6 +103,31 @@ def test():
     for change in [dict(steps=[{}]), dict(runner_id=99), dict(labels=["windows-latest"]),
                    dict(conclusion="failure"), dict(completed_at="2026-12-16T14:42:00Z")]:
         assert next_retry(run, [dict(job, **change)], "abc", 123) is None
+    from unittest.mock import patch
+    retry = dict(run, run_attempt=1, event="workflow_dispatch", display_title="iOS build · retry 1",
+                 head_repository={"full_name": "test/repo"}, html_url="fixture")
+    def replay(first, second, expected):
+        posted = []
+        snapshots = iter([first, second])
+        def fake_api(path, payload=None):
+            if payload is not None:
+                posted.append((path, payload))
+            elif path.startswith(WORKFLOW + "/runs?"):
+                return {"workflow_runs": next(snapshots)}
+            elif path == "/branches/main":
+                return {"commit": {"sha": "abc"}}
+            elif path.endswith("/jobs"):
+                return {"jobs": [job]}
+            else:
+                raise AssertionError(path)
+        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule", "GITHUB_REPOSITORY": "test/repo", "PAUSED": ""}), patch.dict(globals(), {"api": fake_api}):
+            main()
+        assert posted == expected
+    replay([retry], [retry], [(WORKFLOW + "/dispatches", {"ref": "main", "inputs": {"queue_retry": "2"}})])
+    replay([retry], [dict(retry, id=999)], [])
+    replay([retry], [dict(retry, run_attempt=2)], [])
+    replay([retry, dict(retry, status="queued")], [], [])
+    replay([dict(retry, display_title="iOS build · retry 3")], [], [])
     print("Queue timeout policy tests passed")
 
 
