@@ -21,6 +21,11 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - name: Check reply table parsing and compact layout
+        run: |
+          swiftc App/ReplyTable.swift Tests/TableChecks.swift -o "$RUNNER_TEMP/table-checks"
+          "$RUNNER_TEMP/table-checks"
+          if grep -F 'ScrollView(.horizontal' App/ChatComponents.swift; then exit 1; fi
       - name: Check per-request model and system time
         run: |
           swiftc App/RequestContext.swift Tests/ContextChecks.swift -o "$RUNNER_TEMP/context-checks"

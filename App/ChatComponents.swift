@@ -354,11 +354,13 @@ private struct MarkdownReply: View, Equatable {
                         .foregroundStyle(Palette.muted)
                         .padding(10)
                         Divider()
-                        ScrollView(.horizontal) {
-                            Text(block.text).font(.system(size: 13, design: .monospaced))
-                                .textSelection(.enabled)
-                                .padding(11)
-                        }
+                        Text(verbatim: block.text)
+                            .font(.system(size: 13, design: .monospaced))
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .padding(11)
+                            .frame(width: contentWidth, alignment: .leading)
                     }
                     .background(Palette.raised, in: RoundedRectangle(cornerRadius: 12))
                     .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border.opacity(0.6), lineWidth: 0.5) }
@@ -377,21 +379,32 @@ private struct FormattedMarkdownBlock: View, Equatable {
 
     var body: some View {
         let markdown = Self.normalizedMathDelimiters(in: text)
-        ViewThatFits(in: .horizontal) {
-            measuredMarkdown(markdown)
-            ScrollView(.horizontal) {
-                measuredMarkdown(markdown)
+        let sections = ReplySection.split(markdown)
+        VStack(alignment: .leading, spacing: 11) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { _, section in
+                if section.rows.isEmpty {
+                    wrappedMarkdown(section.text)
+                } else {
+                    ReplyTable(rows: section.rows, width: contentWidth)
+                }
             }
         }
         .frame(width: contentWidth, alignment: .leading)
     }
 
-    private func measuredMarkdown(_ markdown: String) -> some View {
-        MarkdownWidthLayout(width: contentWidth) {
-            MarkdownView(markdown)
-                .markdownFeatures([.links, .footnotes])
+    private func wrappedMarkdown(_ markdown: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            MarkdownWidthLayout(width: contentWidth) {
+                MarkdownView(markdown)
+                    .markdownFeatures([.links, .footnotes])
+                    .textSelection(.enabled)
+            }
+            Text(verbatim: markdown)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
         }
+        .frame(width: contentWidth, alignment: .leading)
     }
 
     // Match inline code first so examples containing formula delimiters stay literal.
