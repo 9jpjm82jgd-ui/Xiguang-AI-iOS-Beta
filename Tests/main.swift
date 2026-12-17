@@ -14,6 +14,25 @@ for p in LabProvider.allCases {
         let body = String(decoding:req.httpBody!,as:UTF8.self)
         precondition(!body.contains("fixture-key"))
         let json = try JSONSerialization.jsonObject(with:req.httpBody!) as! LabProvider.Object
+        let context: String
+        switch p {
+        case .openAI:
+            context = json["instructions"] as! String
+            precondition(json["input"] as! [[String:String]] == messages)
+        case .claude:
+            context = json["system"] as! String
+            precondition(json["messages"] as! [[String:String]] == messages)
+        case .gemini:
+            let instruction = json["systemInstruction"] as! LabProvider.Object
+            context = (instruction["parts"] as! [[String:String]])[0]["text"]!
+            precondition((json["contents"] as! [LabProvider.Object]).count == messages.count)
+        default:
+            let turns = json["messages"] as! [[String:String]]
+            precondition(turns[0]["role"] == "system" && Array(turns.dropFirst()) == messages)
+            context = turns[0]["content"]!
+        }
+        precondition(context.contains(p.preset) && context.contains("当前系统时间："))
+        precondition(body.components(separatedBy: "当前系统时间：").count == 2)
         let selected: String?
         switch p {
         case .openAI: selected = (json["reasoning"] as? [String:String])?["effort"]

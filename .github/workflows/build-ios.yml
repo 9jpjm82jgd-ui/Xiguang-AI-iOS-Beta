@@ -21,6 +21,10 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+      - name: Check per-request model and system time
+        run: |
+          swiftc App/RequestContext.swift Tests/ContextChecks.swift -o "$RUNNER_TEMP/context-checks"
+          "$RUNNER_TEMP/context-checks"
       - name: Check imported file lifetime and byte limits
         run: |
           swiftc App/AttachmentImport.swift Tests/ImportChecks.swift -o "$RUNNER_TEMP/import-checks"
@@ -32,7 +36,7 @@ jobs:
           swiftc -frontend -parse App/*.swift
       - name: Test provider requests and responses without credentials
         run: |
-          swiftc App/BetaAPI.swift Tests/main.swift -o "$RUNNER_TEMP/fixtures"
+          swiftc App/RequestContext.swift App/BetaAPI.swift Tests/main.swift -o "$RUNNER_TEMP/fixtures"
           "$RUNNER_TEMP/fixtures"
           swiftc -frontend -parse App/*.swift
   build:
@@ -52,7 +56,7 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
       - name: Check offline provider fixtures
         run: |
-          xcrun swiftc App/BetaAPI.swift Tests/main.swift -o "$RUNNER_TEMP/fixtures"
+          xcrun swiftc App/RequestContext.swift App/BetaAPI.swift Tests/main.swift -o "$RUNNER_TEMP/fixtures"
           "$RUNNER_TEMP/fixtures"
       - name: Build and check unsigned device IPA
         run: bash scripts/build-unsigned-ipa.sh

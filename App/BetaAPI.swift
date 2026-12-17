@@ -86,6 +86,14 @@ enum LabProvider: String, CaseIterable {
             if !effort.isEmpty { body["thinking"] = ["type":effort] }
         case .minimax, .grok: break
         }
+        let context = RequestContext.prompt(model: model)
+        switch self {
+        case .openAI: body["instructions"] = context
+        case .claude: body["system"] = context
+        case .gemini: body["systemInstruction"] = ["parts": [["text": context]]]
+        case .doubao, .kimi, .minimax, .grok:
+            body["messages"] = [["role": "system", "content": context]] + messages
+        }
         guard let url = URL(string:"https://\(host)\(path)") else { throw LabError("地址无效") }
         var r = URLRequest(url:url, timeoutInterval:180)
         r.httpMethod = "POST"

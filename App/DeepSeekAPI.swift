@@ -344,7 +344,8 @@ struct DeepSeekAPI: Sendable {
     private func jsonRequest(_ path: String, _ payload: [String: Any]) throws -> URLRequest {
         var request = try request(path)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let body = path == "chat/completions" ? RequestContext.addingContext(to: payload) : payload
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
     }
 
