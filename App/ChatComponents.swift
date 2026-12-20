@@ -198,7 +198,7 @@ struct MessageView: View {
                     }
                     .font(.system(size: 13))
                 }
-                if message.superseded == true { Text("历史回答").font(.caption).foregroundStyle(.secondary) }
+                if !pending, message.superseded == true { Text("历史回答").font(.caption).foregroundStyle(.secondary) }
                 if let issue = message.issue {
                     Text(issue).font(.system(size: 13)).foregroundStyle(Palette.muted)
                 }
@@ -319,23 +319,53 @@ private struct MarkdownReply: View, Equatable {
         var text: String
     }
 
+    private struct Fence {
+        let character: Character
+        let count: Int
+        let info: String
+    }
+
+    private static func parseFence(_ line: String) -> Fence? {
+        let leadingSpaces = line.prefix { $0 == " " }.count
+        guard leadingSpaces <= 3 else { return nil }
+        let rest = line.dropFirst(leadingSpaces)
+        guard let ch = rest.first, ch == "`" || ch == "~" else { return nil }
+        let count = rest.prefix { $0 == ch }.count
+        guard count >= 3 else { return nil }
+        let info = rest.dropFirst(count).trimmingCharacters(in: .whitespaces)
+        return Fence(character: ch, count: count, info: info)
+    }
+
     private var blocks: [Block] {
         var result: [Block] = []
-        var language: String?
+        var activeFence: Fence?
         var lines: [String] = []
         for line in text.components(separatedBy: "\n") {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                if !lines.isEmpty || language != nil {
-                    result.append(Block(language: language, text: lines.joined(separator: "\n")))
+            let cleanLine = line.hasSuffix("\r") ? String(line.dropLast()) : line
+            if let open = activeFence {
+                if let close = Self.parseFence(cleanLine),
+                   close.character == open.character,
+                   close.count >= open.count,
+                   close.info.isEmpty {
+                    result.append(Block(language: open.info, text: lines.joined(separator: "\n")))
+                    lines.removeAll(keepingCapacity: true)
+                    activeFence = nil
+                } else {
+                    lines.append(cleanLine)
                 }
-                lines.removeAll(keepingCapacity: true)
-                language = language == nil ? String(line.trimmingCharacters(in: .whitespaces).dropFirst(3)) : nil
+            } else if let open = Self.parseFence(cleanLine),
+                      !(open.character == "`" && open.info.contains("`")) {
+                if !lines.isEmpty {
+                    result.append(Block(language: nil, text: lines.joined(separator: "\n")))
+                    lines.removeAll(keepingCapacity: true)
+                }
+                activeFence = open
             } else {
-                lines.append(line)
+                lines.append(cleanLine)
             }
         }
-        if !lines.isEmpty || language != nil {
-            result.append(Block(language: language, text: lines.joined(separator: "\n")))
+        if !lines.isEmpty || activeFence != nil {
+            result.append(Block(language: activeFence?.info, text: lines.joined(separator: "\n")))
         }
         return result
     }

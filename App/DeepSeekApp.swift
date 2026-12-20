@@ -158,6 +158,7 @@ struct ChatView: View {
             Text(store.error ?? "")
         }
         .onChange(of: scenePhase) { _, phase in
+            if phase != .active { holding = false }
             if phase == .background {
                 store.checkpointBeforeSuspension()
                 if store.recording { Task { await store.finishRecording(discard: true) } }
@@ -165,11 +166,16 @@ struct ChatView: View {
                 store.resumeFromBackground()
             }
         }
+        .onChange(of: store.recording) { _, isRecording in
+            if !isRecording { holding = false }
+        }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
             .receive(on: RunLoop.main)) { notification in
             guard let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   type == AVAudioSession.InterruptionType.began.rawValue else { return }
+            holding = false
             store.stopSpeech()
+            if store.recording { Task { await store.finishRecording() } }
         }
     }
 
@@ -471,14 +477,18 @@ struct ChatView: View {
             .accessibilityLabel(store.recording ? "结束录音" : "语音输入")
             .simultaneousGesture(LongPressGesture(minimumDuration: 0.25).onEnded { _ in
                 guard !store.recording else { return }
-                holding = true
-                if store.key.isEmpty {
+                guard !store.key.isEmpty else {
                     showSettings()
-                } else {
-                    inputFocused = false
-                    Task {
-                        await store.startRecording()
-                        if !holding, store.recording { await store.finishRecording() }
+                    return
+                }
+                holding = true
+                inputFocused = false
+                Task {
+                    await store.startRecording()
+                    if !store.recording {
+                        holding = false
+                    } else if !holding {
+                        await store.finishRecording()
                     }
                 }
             }.sequenced(before: DragGesture(minimumDistance: 0)).onEnded { _ in
@@ -597,6 +607,7 @@ struct ChatView: View {
 
     private func showDrawer(_ visible: Bool) {
         inputFocused = false
+        holding = false
         if store.recording { Task { await store.finishRecording(discard: true) } }
         withAnimation(.easeInOut(duration: 0.25)) { drawer = visible }
     }
@@ -776,28 +787,62 @@ private struct CameraPicker: UIViewControllerRepresentable {
 
 
 private struct RateEditor: View {
-    @State private var rates = ModelRates.current
+    @State private var hitText: String
+    @State private var missText: String
+    @State private var outputText: String
+    @State private var peakText: String
     @State private var saved = false
+
+    init() {
+        let current = ModelRates.current
+        _hitText = State(initialValue: Self.format(current.hit))
+        _missText = State(initialValue: Self.format(current.miss))
+        _outputText = State(initialValue: Self.format(current.output))
+        _peakText = State(initialValue: Self.format(current.peak))
+    }
+
+    private static func format(_ value: Double) -> String {
+        value.formatted(.number.grouping(.never).precision(.fractionLength(0...8)))
+    }
+
+    private static func parse(_ text: String) -> Double? {
+        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+            .replacingOccurrences(of: "，", with: ".")
+        guard !normalized.isEmpty, let value = Double(normalized),
+              value.isFinite, value >= 0, value <= 1_000_000 else { return nil }
+        return value
+    }
+
+    private var parsedRates: ModelRates? {
+        guard let hit = Self.parse(hitText),
+              let miss = Self.parse(missText),
+              let output = Self.parse(outputText),
+              let peak = Self.parse(peakText),
+              peak >= 1, hit <= miss else { return nil }
+        return ModelRates(hit: hit, miss: miss, output: output, peak: peak)
+    }
+
     var body: some View {
         Section {
             DisclosureGroup("模型估算单价") {
-                rate("缓存命中", $rates.hit)
-                rate("缓存未命中", $rates.miss)
-                rate("输出", $rates.output)
-                rate("高峰倍数", $rates.peak)
+                rate("缓存命中", $hitText)
+                rate("缓存未命中", $missText)
+                rate("输出", $outputText)
+                rate("高峰倍数", $peakText)
                 Button(saved ? "已应用" : "应用估算单价") {
+                    guard let rates = parsedRates else { return }
                     UserDefaults.standard.set(try? JSONEncoder().encode(rates), forKey: "modelRates")
                     saved = true
-                }.disabled(rates.peak < 1 || rates.hit > rates.miss ||
-                    [rates.hit, rates.miss, rates.output, rates.peak].contains { !$0.isFinite || $0 < 0 || $0 > 1000000 })
+                }.disabled(parsedRates == nil)
                 Link("核对官方单价", destination: URL(string:"https://api-docs.deepseek.com/zh-cn/quick_start/pricing/")!)
                 Text("空闲时段人民币／百万 Token，默认单价截至 2026-12-16。调整仅影响后续统计。").font(.caption)
             }
         }
     }
-    private func rate(_ name: String, _ binding: Binding<Double>) -> some View {
+    private func rate(_ name: String, _ binding: Binding<String>) -> some View {
         LabeledContent(name) {
-            TextField(name, value: binding, format: .number.precision(.fractionLength(0...8)))
+            TextField(name, text: binding)
                 .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
                 .onChange(of: binding.wrappedValue) { _, _ in saved = false }
         }
@@ -836,16 +881,18 @@ private struct BetaLab: View {
                 }
                 TextField("模型 ID", text: $model).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .onChange(of: model) { _, _ in reset() }
-                if model != provider.preset { Button("恢复预设模型") { model = provider.preset } }
-                if !provider.levels(model).isEmpty {
-                    let options = [""] + provider.levels(model)
+                let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+                let levels = provider.levels(trimmedModel)
+                if trimmedModel != provider.preset { Button("恢复预设模型") { model = provider.preset } }
+                if !levels.isEmpty {
+                    let options = [""] + levels
                     ReasoningSlider(labels: options.map { $0.isEmpty ? "官方默认" : $0 },
                                     index: options.firstIndex(of: effort) ?? 0,
-                                    model: model) { index in
+                                    model: trimmedModel) { index in
                         guard options.indices.contains(index) else { return }
                         if effort != options[index] { effort = options[index] }
                     }
-                    .id(model)
+                    .id(trimmedModel)
                     .padding(.vertical, 8)
                 } else { LabeledContent("推理", value: "官方默认") }
                 SecureField("此服务商的 API Key", text: $key).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -871,7 +918,9 @@ private struct BetaLab: View {
                     HStack { ProgressView(); Text("等待回复…"); Spacer(); Button("停止") { stop() } }
                 } else {
                     Button("发送至 \(provider.rawValue)") { send() }
-                        .disabled(key.isEmpty || model.isEmpty || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        .disabled(key.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+                                  || model.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+                                  || draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     if !turns.isEmpty { Button("清空对话", role: .destructive) { reset() } }
                 }
             }
@@ -899,6 +948,7 @@ private struct BetaLab: View {
         let p = provider
         let question = draft.trimmingCharacters(in:.whitespacesAndNewlines)
         let token = key.trimmingCharacters(in:.whitespacesAndNewlines)
+        let modelID = model.trimmingCharacters(in:.whitespacesAndNewlines)
         var messages: [[String:String]] = []
         for turn in turns {
             messages.append(["role":"user","content":turn.prompt])
@@ -907,7 +957,7 @@ private struct BetaLab: View {
         messages.append(["role":"user","content":question])
         failure = nil
         do {
-            let request = try p.request(key:token, model:model, effort:effort, messages:messages)
+            let request = try p.request(key:token, model:modelID, effort:effort, messages:messages)
             guard LabVault.save(token,p) else { throw LabError("钥匙串保存失败，未发送。") }
             let id = UUID()
             current = id

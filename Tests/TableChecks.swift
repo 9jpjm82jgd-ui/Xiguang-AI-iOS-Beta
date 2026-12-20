@@ -25,5 +25,14 @@ struct TableChecks {
         precondition(ReplySection.stacked(columns: 3, width: 364, minimum: 150))
         precondition(ReplySection.split("~~~\nA|B\n---|---\n~~~").first?.rows.isEmpty == true)
         precondition(ReplySection.split("A|B\n---|---\n1|2").first?.rows.count == 2)
+        // Regression #6: single-column table never enters stacked layout even under large Dynamic Type.
+        precondition(!ReplySection.stacked(columns: 1, width: 80, minimum: 150))
+        let singleCol = ReplySection.split("| 列 |\n|---|\n| 值 |").first?.rows ?? []
+        precondition(singleCol == [["列"], ["值"]])
+        // Regression #7: outer-pipe-less row preserves trailing empty cell without affecting outer-pipe rows.
+        let trailingEmpty = ReplySection.split("A | B | C\n---|---|---\n1 | 2 | ").first?.rows ?? []
+        precondition(trailingEmpty == [["A", "B", "C"], ["1", "2", ""]])
+        let outerPipes = ReplySection.split("| A | B |\n|---|---|\n| 1 | 2 |").first?.rows ?? []
+        precondition(outerPipes == [["A", "B"], ["1", "2"]])
     }
 }

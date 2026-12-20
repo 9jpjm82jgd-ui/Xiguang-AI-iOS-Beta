@@ -47,6 +47,8 @@ final class ChatStore: ObservableObject {
     private var backgroundDeadline: ContinuousClock.Instant?
     private var backgroundStopTask: Task<Void, Never>?
     private var recorder: AVAudioRecorder?
+    private var recorderDelegate: RecorderDelegate?
+    private var recordingID: UUID?
     private var player: AVAudioPlayer?
     private var playbackDelegate: PlaybackDelegate?
     private var speechTask: Task<Void, Never>?
@@ -239,6 +241,7 @@ final class ChatStore: ObservableObject {
         responseTasks[id] = Task {
             var result = pendingReply
             var latest = initial
+            var lengthTruncated = false
             let usage = UsageLedger { [weak self] entries in
                 guard let self, var current = self.generations[id], current.reply.id == pendingReply.id else { return }
                 current.reply.turnUsage = entries
@@ -259,7 +262,10 @@ final class ChatStore: ObservableObject {
                     for source in event.sources where !result.sources.contains(where: { $0.url == source.url }) {
                         result.sources.append(source)
                     }
-                    if event.finish == "length" { result.issue = "已达到输出长度上限。" }
+                    if event.finish == "length" {
+                        lengthTruncated = true
+                        result.issue = "已达到输出长度上限。"
+                    }
                     result.turnUsage = self.generations[id]?.reply.turnUsage
                     latest.reply = result
                     self.setGeneration(latest, for: id)
@@ -269,13 +275,13 @@ final class ChatStore: ObservableObject {
                     result.issue = "未收到正文，可以重新生成。"
                 }
             } catch {
+                lengthTruncated = false
                 result.issue = Task.isCancelled ? "已停止生成" : error.localizedDescription
             }
             result.turnUsage = await usage.entries
-            self.stopExpiredBackgroundGenerations()
             guard self.generations[id]?.reply.id == pendingReply.id else { return }
             if let index = self.chats.firstIndex(where: { $0.id == id }) {
-                if retrying && result.hasText && result.issue == nil {
+                if retrying && result.hasText && (result.issue == nil || lengthTruncated) {
                     result.superseded = nil
                     for i in self.chats[index].messages.indices.reversed() {
                         if self.chats[index].messages[i].isUser { break }
@@ -351,7 +357,8 @@ final class ChatStore: ObservableObject {
         for task in responseTasks.values { task.cancel() }
         responseTasks.removeAll()
         for index in chats.indices {
-            guard var partial = generations[chats[index].id]?.reply else { continue }
+            guard var partial = generations[chats[index].id]?.reply,
+                  chats[index].messages.last?.id != partial.id else { continue }
             partial.issue = "生成已中断。"
             chats[index].messages.append(partial)
         }
@@ -396,17 +403,37 @@ final class ChatStore: ObservableObject {
 
     func addPhoto(_ data: Data, destination: UUID) async {
         guard destination == draftID else { return }
-        guard !working, !key.isEmpty, attachments.count < 10 else { return }
+        guard !key.isEmpty else { error = "请先配置 API Key。"; return }
+        guard !working else { error = "请等待当前操作完成后重新添加照片。"; return }
+        guard attachments.count < 10 else { error = "每条消息最多添加 10 个附件。"; return }
+        let target = draftKey
+        let uploadKey = key
         working = true
-        let target = draftID
-        defer { working = false }
+        uploadingName = "照片.jpg"
+        defer { working = false; uploadingName = nil }
         do {
             guard data.count <= 32 * 1024 * 1024 else {
                 throw DeepSeekAPI.Failure(message: "此版本单个附件上限为 32 MiB。")
             }
-            let item = try await DeepSeekAPI(key: key).upload(name: "照片.jpg", mime: "image/jpeg",
-                                                            data: data, photo: true, rich: false)
-            if target == draftID { attachments.append(item) }
+            let item = try await DeepSeekAPI(key: uploadKey).upload(name: "照片.jpg", mime: "image/jpeg",
+                                                                    data: data, photo: true, rich: false)
+            guard key == uploadKey else { error = "密钥已变化，请重新添加照片。"; return }
+            if target == draftKey {
+                attachments.append(item)
+            } else {
+                guard chats.contains(where: { $0.id.uuidString == target }) || target == "new" else {
+                    error = "原对话已删除，照片未添加。"
+                    return
+                }
+                let previous = drafts[target]
+                var items = previous?.attachments ?? []
+                guard items.count < 10 else { error = "原草稿附件已满。"; return }
+                items.append(item)
+                drafts[target] = ComposerDraft(text: previous?.text ?? "", attachments: items)
+                draftsDirty = true
+                persistDrafts()
+                error = "照片已添加到原对话草稿。"
+            }
         } catch { self.error = error.localizedDescription }
     }
 
@@ -419,32 +446,57 @@ final class ChatStore: ObservableObject {
             return
         }
         stopSpeech()
+        var recordingURL: URL?
+        var sessionActivated = false
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             try session.setActive(true)
+            sessionActivated = true
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".wav")
+            recordingURL = url
             let recorder = try AVAudioRecorder(url: url, settings: [
                 AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16_000,
                 AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16,
                 AVLinearPCMIsBigEndianKey: false, AVLinearPCMIsFloatKey: false
             ])
+            let id = UUID()
+            let delegate = RecorderDelegate { [weak self] success in
+                Task { @MainActor in
+                    guard let self, self.recordingID == id else { return }
+                    await self.finishRecording(discard: !success)
+                    if !success { self.error = "录音中断，请重试。" }
+                }
+            }
+            recorder.delegate = delegate
             guard recorder.record(forDuration: 119) else {
+                recorder.delegate = nil
                 throw DeepSeekAPI.Failure(message: "麦克风录音启动失败。")
             }
             self.recorder = recorder
+            self.recorderDelegate = delegate
+            self.recordingID = id
             recording = true
-        } catch { self.error = error.localizedDescription }
+        } catch {
+            if let recordingURL { try? FileManager.default.removeItem(at: recordingURL) }
+            if sessionActivated {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+            self.error = error.localizedDescription
+        }
     }
 
     func finishRecording(discard: Bool = false) async {
         guard let recorder else { return }
         self.recorder = nil
+        self.recorderDelegate = nil
+        self.recordingID = nil
         recording = false
+        recorder.delegate = nil
         recorder.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         defer { try? FileManager.default.removeItem(at: recorder.url) }
-        guard !discard else { return }
+        guard !discard, !key.isEmpty else { return }
         working = true
         let target = draftID
         defer { working = false }
@@ -573,6 +625,22 @@ final class ChatStore: ObservableObject {
             pendingWrite = item
             historyQueue.async(execute: item)
         } catch { self.error = "无法保存本机对话。\(error.localizedDescription)" }
+    }
+}
+
+private final class RecorderDelegate: NSObject, AVAudioRecorderDelegate {
+    private let didEnd: @Sendable (Bool) -> Void
+
+    init(didEnd: @escaping @Sendable (Bool) -> Void) {
+        self.didEnd = didEnd
+    }
+
+    func audioRecorderDidFinishRecording(_ recorder: AVAudioRecorder, successfully flag: Bool) {
+        didEnd(flag)
+    }
+
+    func audioRecorderEncodeErrorDidOccur(_ recorder: AVAudioRecorder, error: Error?) {
+        didEnd(false)
     }
 }
 

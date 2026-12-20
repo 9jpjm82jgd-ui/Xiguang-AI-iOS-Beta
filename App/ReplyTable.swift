@@ -25,8 +25,12 @@ struct ReplySection {
             escaped = !escaped && c == "\\"
         }
         guard !fields.isEmpty else { return [] }
-        if raw.hasPrefix("|") { fields.removeFirst() }
-        if !field.isEmpty { fields.append(field.trimmingCharacters(in: .whitespaces)) }
+        if raw.hasPrefix("|") {
+            fields.removeFirst()
+            if !field.isEmpty { fields.append(field.trimmingCharacters(in: .whitespaces)) }
+        } else {
+            fields.append(field.trimmingCharacters(in: .whitespaces))
+        }
         return fields
     }
 
@@ -118,7 +122,7 @@ struct ReplyTable: View {
                         .background(index.isMultiple(of: 2) ? Palette.raised : Color.clear)
                         Divider()
                     }
-                } else if CGFloat(columns) * minimum > width {
+                } else if ReplySection.stacked(columns: columns, width: width, minimum: minimum) {
                     ForEach(row.indices, id: \.self) { col in cell(row[col], heading: true) }
                 } else {
                     HStack(alignment: .top, spacing: 0) {

@@ -21,9 +21,11 @@ def next_retry(run, jobs, head, latest):
     if len(mac) != 1 or any(j["conclusion"] != "success" for j in jobs if j != mac[0]):
         return None
     j = mac[0]
-    if (j["conclusion"] != "cancelled" or j["runner_id"] != 0
+    if (j["conclusion"] != "cancelled" or j.get("runner_id") not in (0, None)
             or j.get("runner_name") or j["steps"] != []
             or not any(label.startswith("macos-") for label in j["labels"])):
+        return None
+    if not j.get("completed_at") or not j.get("created_at"):
         return None
     def timestamp(s):
         return datetime.fromisoformat(s.replace("Z", "+00:00"))
@@ -60,7 +62,7 @@ def main():
         print("No failed build ready to retry.")
         return
     if os.environ.get("GITHUB_EVENT_NAME") == "workflow_run":
-        with open(os.environ["GITHUB_EVENT_PATH"]) as stream:
+        with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
             event = json.load(stream)["workflow_run"]
         if (event["id"], event["run_attempt"]) != (run["id"], run["run_attempt"]):
             print("Ignoring an older completion event.")
@@ -93,6 +95,7 @@ def test():
     job = dict(name="build", conclusion="cancelled", runner_id=0, runner_name="", steps=[],
                labels=["macos-15"], created_at="2026-12-16T14:40:23Z", completed_at="2026-12-16T14:55:24Z")
     assert next_retry(run, [job], "abc", 123) == 1
+    assert next_retry(run, [dict(job, runner_id=None)], "abc", 123) == 1
     assert next_retry(run, [dict(name="fixtures", conclusion="success"), job], "abc", 123) == 1
     for n in range(4):
         retry = dict(run, event="workflow_dispatch", display_title=f"iOS build · retry {n}")
@@ -101,7 +104,8 @@ def test():
                    dict(head_sha="old"), dict(id=122), dict(head_branch="test"), dict(display_title="unknown")]:
         assert next_retry(dict(run, **change), [job], "abc", 123) is None
     for change in [dict(steps=[{}]), dict(runner_id=99), dict(labels=["windows-latest"]),
-                   dict(conclusion="failure"), dict(completed_at="2026-12-16T14:42:00Z")]:
+                   dict(conclusion="failure"), dict(completed_at="2026-12-16T14:42:00Z"),
+                   dict(completed_at=None), dict(created_at=None)]:
         assert next_retry(run, [dict(job, **change)], "abc", 123) is None
     from unittest.mock import patch
     retry = dict(run, run_attempt=1, event="workflow_dispatch", display_title="iOS build · retry 1",

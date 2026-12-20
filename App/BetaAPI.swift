@@ -25,13 +25,39 @@ enum LabProvider: String, CaseIterable {
     }
 
     func levels(_ model: String) -> [String] {
-        guard model == preset else { return [] }
+        guard model.trimmingCharacters(in: .whitespacesAndNewlines) == preset else { return [] }
         switch self {
         case .openAI: return ["none", "low", "medium", "high", "xhigh"]
         case .claude: return ["low", "medium", "high", "max"]
         case .gemini, .doubao: return ["minimal", "low", "medium", "high"]
         case .kimi: return ["enabled", "disabled"]
         case .grok, .minimax: return []
+        }
+    }
+
+    func maxOutputTokens(for effort: String) -> Int {
+        switch self {
+        case .openAI:
+            switch effort {
+            case "medium": return 16384
+            case "high", "xhigh": return 32768
+            default: return 8192
+            }
+        case .claude:
+            switch effort {
+            case "medium": return 16384
+            case "high": return 32768
+            case "max": return 64000
+            default: return 8192
+            }
+        case .gemini:
+            switch effort {
+            case "medium": return 16384
+            case "high": return 32768
+            default: return 8192
+            }
+        default:
+            return 8192
         }
     }
 
@@ -49,6 +75,8 @@ enum LabProvider: String, CaseIterable {
 
     typealias Object = [String: Any]
     func request(key: String, model: String, effort: String, messages: [[String:String]]) throws -> URLRequest {
+        let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, key.utf8.allSatisfy({ $0 > 32 && $0 < 127 }),
               !model.isEmpty, model.count <= 128,
               model.range(of: "[^a-zA-Z0-9._-]", options: .regularExpression) == nil,
@@ -60,12 +88,12 @@ enum LabProvider: String, CaseIterable {
         switch self {
         case .openAI:
             path = "/v1/responses"
-            body = ["model":model, "input":messages, "store":false, "max_output_tokens":4096]
+            body = ["model":model, "input":messages, "store":false, "max_output_tokens":maxOutputTokens(for: effort)]
             if !effort.isEmpty { body["reasoning"] = ["effort":effort] }
         case .claude:
             path = "/v1/messages"
             headers = ["x-api-key":key, "anthropic-version":"2023-06-01"]
-            body["max_tokens"] = 4096
+            body["max_tokens"] = maxOutputTokens(for: effort)
             if !effort.isEmpty {
                 body["thinking"] = ["type":"adaptive"]
                 body["output_config"] = ["effort":effort]
@@ -73,7 +101,7 @@ enum LabProvider: String, CaseIterable {
         case .gemini:
             path = "/v1beta/models/\(model):generateContent"
             headers = ["x-goog-api-key":key]
-            var config: Object = ["maxOutputTokens":4096]
+            var config: Object = ["maxOutputTokens":maxOutputTokens(for: effort)]
             if !effort.isEmpty { config["thinkingConfig"] = ["thinkingLevel":effort.uppercased()] }
             let contents: [Object] = messages.map { m in
                 ["role":m["role"] == "assistant" ? "model" : "user", "parts":[["text":m["content"] ?? ""]]]
@@ -120,7 +148,14 @@ enum LabProvider: String, CaseIterable {
         var truncated = false
         switch self {
         case .openAI:
-            guard root["status"] as? String == "completed" else { throw LabError("响应未完成，请缩短输入或降低推理等级。") }
+            let responseStatus = root["status"] as? String
+            let incompleteReason = (root["incomplete_details"] as? Object)?["reason"] as? String
+            if responseStatus == "incomplete",
+               incompleteReason == "max_output_tokens" || incompleteReason == "max_tokens" {
+                truncated = true
+            } else if responseStatus != "completed" {
+                throw LabError("响应未完成，请缩短输入或降低推理等级。")
+            }
             for item in root["output"] as? [Object] ?? [] where item["type"] as? String == "message" {
                 for part in item["content"] as? [Object] ?? [] where part["type"] as? String == "output_text" {
                     answer += part["text"] as? String ?? ""
@@ -140,18 +175,59 @@ enum LabProvider: String, CaseIterable {
             usage = root["usageMetadata"] as? Object ?? [:]
             truncated = first?["finishReason"] as? String == "MAX_TOKENS"
         default:
+            if self == .minimax,
+               let baseResp = root["base_resp"] as? Object,
+               let code = baseResp["status_code"] as? Int, code != 0 {
+                let reason: String
+                switch code {
+                case 1002: reason = "请求过于频繁，请稍后重试"
+                case 1004, 1016: reason = "API Key 无效或无权限"
+                case 1008: reason = "账户余额不足"
+                case 1026, 1027: reason = "内容触发安全策略"
+                default:
+                    let msg = (baseResp["status_msg"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    reason = !msg.isEmpty && msg.count <= 120 ? msg : "服务返回异常"
+                }
+                throw LabError("MiniMax 错误 \(code) · \(reason)")
+            }
             let first = (root["choices"] as? [Object])?.first
             let message = first?["message"] as? Object
             answer = message?["content"] as? String ?? ""
             truncated = first?["finish_reason"] as? String == "length"
-            if self == .minimax, let end = answer.range(of:"</think>") { answer = String(answer[end.upperBound...]) }
+            if self == .minimax {
+                let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+                if trimmed.hasPrefix("<think>"), let end = trimmed.range(of: "</think>") {
+                    answer = String(trimmed[end.upperBound...])
+                }
+            }
         }
-        guard !truncated else { throw LabError("输出被截断，请缩短问题或降低推理等级。") }
         answer = answer.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !answer.isEmpty else { throw LabError("未收到文本回答，请检查模型能力。") }
+        if answer.isEmpty {
+            if truncated {
+                throw LabError("输出被截断且未生成正文，请缩短问题或降低推理等级。")
+            }
+            throw LabError("未收到文本回答，请检查模型能力。")
+        }
+        if truncated {
+            answer += "\n\n（输出已达到长度上限，内容可能不完整）"
+        }
         let input = (usage["input_tokens"] ?? usage["prompt_tokens"] ?? usage["promptTokenCount"]) as? Int
-        let output = (usage["output_tokens"] ?? usage["completion_tokens"] ?? usage["candidatesTokenCount"]) as? Int
-        let stats = "输入 \(input.map(String.init) ?? "—") · 输出 \(output.map(String.init) ?? "—") Token"
+        let thoughts = self == .gemini ? (usage["thoughtsTokenCount"] as? Int) : nil
+        let rawOutput = (usage["output_tokens"] ?? usage["completion_tokens"] ?? usage["candidatesTokenCount"]) as? Int
+        let output: Int?
+        if let thoughts, thoughts > 0 {
+            output = (rawOutput ?? 0) + thoughts
+        } else {
+            output = rawOutput
+        }
+        let outputText: String
+        if let output, let thoughts, thoughts > 0 {
+            outputText = "\(output)（含思考 \(thoughts)）"
+        } else {
+            outputText = output.map(String.init) ?? "—"
+        }
+        let stats = "输入 \(input.map(String.init) ?? "—") · 输出 \(outputText) Token"
         return (answer,stats)
     }
 }
