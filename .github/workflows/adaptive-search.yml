@@ -1,0 +1,28 @@
+name: Adaptive search checks
+on:
+  push:
+    branches: [feat/adaptive-search-1225]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          echo 'import Foundation' > /tmp/Policy.swift
+          sed -n '/^\/\/ MARK: - Adaptive search (Foundation only)/,/^\/\/ MARK: - Adaptive search transport/p' App/DeepSeekAPI.swift >> /tmp/Policy.swift
+          swiftc /tmp/Policy.swift Tests/AdaptiveSearchChecks.swift -o /tmp/checks
+          /tmp/checks
+          swiftc -frontend -parse App/*.swift
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE/Contents/Developer"; fi
+          bash scripts/build-unsigned-ipa.sh
