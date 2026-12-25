@@ -165,7 +165,7 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func send(effort: ThinkingEffort?, search: Bool) {
+    func send(effort: ThinkingEffort?, search: SearchMode) {
         guard activeGeneration == nil, !working, !recording, !key.isEmpty else { return }
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !attachments.isEmpty else { return }
@@ -189,7 +189,7 @@ final class ChatStore: ObservableObject {
         generate(id, effort: effort, search: search)
     }
 
-    func retry(effort: ThinkingEffort?, search: Bool) {
+    func retry(effort: ThinkingEffort?, search: SearchMode) {
         guard activeGeneration == nil, !working, !recording, !key.isEmpty,
               let selected, let index = chats.firstIndex(where: { $0.id == selected }),
               let last = chats[index].messages.last, !last.isUser else { return }
@@ -197,7 +197,7 @@ final class ChatStore: ObservableObject {
     }
 
     func resendEdited(_ messageID: UUID, in chatID: UUID, text: String,
-                      effort: ThinkingEffort?, search: Bool) -> Bool {
+                      effort: ThinkingEffort?, search: SearchMode) -> Bool {
         let edited = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard selected == chatID, activeGeneration == nil, !working, !recording, !key.isEmpty,
               !edited.isEmpty, let chatIndex = chats.firstIndex(where: { $0.id == chatID }) else { return false }
@@ -222,7 +222,7 @@ final class ChatStore: ObservableObject {
         if selected == id { activeGeneration = generation }
     }
 
-    private func generate(_ id: UUID, effort: ThinkingEffort?, search: Bool, retrying: Bool = false, continuing: Bool = false) {
+    private func generate(_ id: UUID, effort: ThinkingEffort?, search: SearchMode, retrying: Bool = false, continuing: Bool = false) {
         guard generations[id] == nil, let index = chats.firstIndex(where: { $0.id == id }) else { return }
         stopSpeech()
         chats[index].updated = Date()
@@ -247,7 +247,30 @@ final class ChatStore: ObservableObject {
             }
             do {
                 try Task.checkCancellation()
-                try await service.stream(history, effort: effort, search: search, usage: usage) { event in
+                let questions = history.reversed().filter { $0.isUser }
+                let plan = SearchPlan(search, question: questions.first?.text ?? "",
+                                      previous: questions.dropFirst().first?.text)
+                var fresh = [SearchEvidence]()
+                if let query = plan.query {
+                    latest.searching = true
+                    self.setGeneration(latest, for: id)
+                    do {
+                        fresh = try await service.retrieve(query)
+                    } catch {
+                        try Task.checkCancellation()
+                        throw DeepSeekAPI.Failure(message: "检索未完成，未生成未经核实的答复。" + error.localizedDescription)
+                    }
+                    try Task.checkCancellation()
+                    guard self.generations[id]?.reply.id == pendingReply.id else { return }
+                    result.searchEvidence = fresh
+                    result.sources = fresh.map { Source(title: $0.title, url: $0.url) }
+                    latest.searching = false
+                    latest.reply = result
+                    self.setGeneration(latest, for: id)
+                }
+                let preparedSearch = try DeepSeekAPI.enriched(history, history: history, fresh: fresh)
+                try Task.checkCancellation()
+                try await service.stream(preparedSearch, effort: effort, search: plan, usage: usage) { event in
                     self.stopExpiredBackgroundGenerations()
                     guard !Task.isCancelled, self.generations[id]?.reply.id == pendingReply.id else { return }
                     result.text += event.text

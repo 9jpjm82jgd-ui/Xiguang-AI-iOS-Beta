@@ -22,7 +22,11 @@ struct ChatView: View {
     @StateObject private var store = ChatStore()
     @AppStorage("thinking") private var thinking = true
     @AppStorage("thinkingEffort") private var thinkingEffort = ThinkingEffort.high
-    @AppStorage("search") private var webSearch = true
+    @AppStorage("search") private var legacySearch = true
+    @AppStorage("adaptiveSearchMode") private var searchSetting = ""
+    private var webSearch: SearchMode {
+        SearchMode(rawValue: searchSetting) ?? (legacySearch ? .automatic : .disabled)
+    }
     @AppStorage("richLayout") private var richLayout = true
     @Environment(\.scenePhase) private var scenePhase
     @State private var showEffortPicker = false
@@ -355,7 +359,25 @@ struct ChatView: View {
                         .accessibilityValue(activeEffort?.label ?? "关闭")
                     effortMenu
                 }
-                TogglePill(label: "智能搜索", symbol: "globe", isOn: $webSearch)
+                Menu {
+                    ForEach(SearchMode.allCases, id: \.self) { mode in
+                        Button {
+                            searchSetting = mode.rawValue
+                            legacySearch = mode != .disabled
+                        } label: {
+                            if mode == webSearch { Label(mode.label, systemImage: "checkmark") }
+                            else { Text(mode.label) }
+                        }
+                    }
+                    Text("强制搜索每轮先检索。自动模式按需检索。搜索可能另计费，短追问可能附带上条问题。禁止搜索同时关闭链接读取。")
+                } label: {
+                    Label(webSearch.label, systemImage: webSearch == .disabled ? "globe.badge.chevron.backward" : "globe")
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                        .padding(.horizontal, 8).frame(minHeight: 34)
+                        .background(Color.secondary.opacity(0.10), in: Capsule())
+                }
+                .accessibilityLabel("智能搜索，" + webSearch.label)
                 Spacer(minLength: 0)
                 attachmentMenu
                 composerAction
